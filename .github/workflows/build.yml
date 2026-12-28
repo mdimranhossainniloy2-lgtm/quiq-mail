@@ -10,27 +10,33 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Find project
+      - name: Open project
         id: p
+        env:
+          KEY: ${{ secrets.KEY }}
         run: |
-          z=$(ls -t QuickMail*.zip 2>/dev/null | head -1)
-          if [ -z "$z" ]; then
-            echo "QuickMail.zip is not uploaded yet"
-            exit 0
-          fi
-          unzip -oq "$z" -d work
+          f=$(ls QuickMail*.enc 2>/dev/null | head -1)
+          if [ -z "$f" ]; then echo "::warning::QuickMail.enc is not uploaded yet"; exit 0; fi
+          if [ -z "$KEY" ]; then echo "::error::The secret named KEY is missing"; exit 1; fi
+          KEY=$(printf %s "$KEY" | tr -d '[:space:]')
+          export KEY
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in "$f" -out /tmp/q.zip -pass env:KEY || { echo "::error::KEY does not match QuickMail.enc"; exit 1; }
+          unzip -q /tmp/q.zip -d /tmp/work
           echo "ok=yes" >> "$GITHUB_OUTPUT"
       - name: Build
         if: steps.p.outputs.ok == 'yes'
         run: |
           export JAVA_HOME="$JAVA_HOME_17_X64"
-          curl -fsSL -o /tmp/g.zip https://services.gradle.org/distributions/gradle-8.9-bin.zip
+          cd /tmp/work/QuickMail
+          a=app/src/main/assets; mkdir -p $a
+          g=https://raw.githubusercontent.com/google/fonts/main/ofl/lexend
+          curl -fsSL --retry 3 -o $a/lexend.ttf "$g/Lexend%5Bwght%5D.ttf" && curl -fsSL --retry 3 -o $a/lexend-license.txt "$g/OFL.txt" || { rm -f $a/lexend*; echo "::warning::Font not found, using the phone font"; }
+          curl -fsSL --retry 3 -o /tmp/g.zip https://services.gradle.org/distributions/gradle-8.9-bin.zip
           unzip -q /tmp/g.zip -d /tmp
-          cd work/QuickMail
           /tmp/gradle-8.9/bin/gradle --no-daemon assembleRelease
           cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/QuickMail.apk"
       - name: Publish
         if: steps.p.outputs.ok == 'yes'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "v${{ github.run_number }}" QuickMail.apk --target "$GITHUB_SHA" --title "Quick Mail ${{ github.run_number }}" --notes "Test build"
+        run: gh release create "v${{ github.run_number }}" QuickMail.apk --target "$GITHUB_SHA" --title "Quick Mail 1.${{ github.run_number }}" --notes "Quick Mail by MD Imran Hossain"
