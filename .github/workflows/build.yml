@@ -1,0 +1,36 @@
+name: Build APK
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Find project
+        id: p
+        run: |
+          z=$(ls -t QuickMail*.zip 2>/dev/null | head -1)
+          if [ -z "$z" ]; then
+            echo "QuickMail.zip is not uploaded yet"
+            exit 0
+          fi
+          unzip -oq "$z" -d work
+          echo "ok=yes" >> "$GITHUB_OUTPUT"
+      - name: Build
+        if: steps.p.outputs.ok == 'yes'
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          curl -fsSL -o /tmp/g.zip https://services.gradle.org/distributions/gradle-8.9-bin.zip
+          unzip -q /tmp/g.zip -d /tmp
+          cd work/QuickMail
+          /tmp/gradle-8.9/bin/gradle --no-daemon assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/QuickMail.apk"
+      - name: Publish
+        if: steps.p.outputs.ok == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "v${{ github.run_number }}" QuickMail.apk --target "$GITHUB_SHA" --title "Quick Mail ${{ github.run_number }}" --notes "Test build"
